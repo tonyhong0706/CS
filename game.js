@@ -1,4 +1,6 @@
-import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
+import * as THREE from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -53,23 +55,11 @@ scene.add(sun);
 
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(70, 70),
-  new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9, metalness: 0 })
+  new THREE.MeshStandardMaterial({ color: 0xb8b3a5, roughness: .9, metalness: 0 })
 );
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
-
-const textureLoader = new THREE.TextureLoader();
-textureLoader.load("assets/map.jpg", (mapTexture) => {
-  mapTexture.colorSpace = THREE.SRGBColorSpace;
-  mapTexture.wrapS = THREE.RepeatWrapping;
-  mapTexture.wrapT = THREE.RepeatWrapping;
-  mapTexture.repeat.set(3.5, 3.5);
-  mapTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  floor.material.map = mapTexture;
-  floor.material.color.set(0xffffff);
-  floor.material.needsUpdate = true;
-});
 
 const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x788589, roughness: .8, metalness: .12 });
 const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x34454a, roughness: .65, metalness: .35 });
@@ -151,28 +141,95 @@ scene.add(camera);
 const enemies = [];
 const enemyGeometry = new THREE.BoxGeometry(.9, 1.5, .75);
 const enemyMaterial = new THREE.MeshStandardMaterial({ color: 0x5d171e, roughness: .45, metalness: .35 });
+let enemyModel = null;
+let enemyModelScale = 1;
+let enemyAnimations = [];
+
+function enableEnemyShadows(object) {
+  object.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+}
+
+function createEnemyVisual() {
+  if (!enemyModel) {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(enemyGeometry, enemyMaterial);
+    body.position.y = 1.25;
+    body.castShadow = true;
+    group.add(body);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(.62, .52, .62),
+      new THREE.MeshStandardMaterial({ color: 0x242c30, metalness: .7 })
+    );
+    head.position.y = 2.28;
+    head.castShadow = true;
+    group.add(head);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(.42, .07, .04), redMaterial);
+    eye.position.set(0, 2.28, -.32);
+    group.add(eye);
+    return group;
+  }
+
+  const model = cloneSkeleton(enemyModel);
+  model.scale.setScalar(enemyModelScale);
+  enableEnemyShadows(model);
+  return model;
+}
 
 function spawnEnemy() {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(enemyGeometry, enemyMaterial);
-  body.position.y = 1.25;
-  body.castShadow = true;
-  group.add(body);
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(.62, .52, .62), new THREE.MeshStandardMaterial({ color: 0x242c30, metalness: .7 }));
-  head.position.y = 2.28;
-  head.castShadow = true;
-  group.add(head);
-  const eye = new THREE.Mesh(new THREE.BoxGeometry(.42, .07, .04), redMaterial);
-  eye.position.set(0, 2.28, -.32);
-  group.add(eye);
+  const group = createEnemyVisual();
+  let mixer = null;
+  if (enemyModel && enemyAnimations.length) {
+    mixer = new THREE.AnimationMixer(group);
+    mixer.clipAction(enemyAnimations[0]).play();
+  }
 
   let angle = Math.random() * Math.PI * 2;
   let radius = 14 + Math.random() * 12;
   group.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
   scene.add(group);
-  enemies.push({ group, hp: 3 + Math.floor(wave / 3), speed: 1.7 + wave * .08, cooldown: Math.random() * 1.5, hit: 0 });
+  enemies.push({
+    group,
+    mixer,
+    hp: 3 + Math.floor(wave / 3),
+    speed: 1.7 + wave * .08,
+    cooldown: Math.random() * 1.5,
+    hit: 0
+  });
 }
+
+new FBXLoader().load(
+  "assets/Enemy.fbx",
+  (object) => {
+    enemyModel = object;
+    enemyAnimations = object.animations || [];
+    const bounds = new THREE.Box3().setFromObject(object);
+    const size = bounds.getSize(new THREE.Vector3());
+    enemyModelScale = size.y > 0 ? 2.3 / size.y : 1;
+
+    for (const enemy of enemies) {
+      const position = enemy.group.position.clone();
+      const rotation = enemy.group.rotation.clone();
+      scene.remove(enemy.group);
+      enemy.group = createEnemyVisual();
+      enemy.group.position.copy(position);
+      enemy.group.rotation.copy(rotation);
+      scene.add(enemy.group);
+      enemy.mixer = null;
+      if (enemyAnimations.length) {
+        enemy.mixer = new THREE.AnimationMixer(enemy.group);
+        enemy.mixer.clipAction(enemyAnimations[0]).play();
+      }
+    }
+  },
+  undefined,
+  (error) => console.error("無法載入敵人模型:", error)
+);
 
 function resetGame() {
   enemies.forAll?.();
@@ -367,6 +424,7 @@ function updatePlayer(dt) {
 
 function updateEnemies(dt) {
   for (const enemy of enemies) {
+    if (enemy.mixer) enemy.mixer.update(dt);
     enemy.hit = Math.max(0, enemy.hit - dt);
     const dx = camera.position.x - enemy.group.position.x;
     const dz = camera.position.z - enemy.group.position.z;

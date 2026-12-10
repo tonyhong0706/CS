@@ -26,7 +26,7 @@ python -m http.server 8080
 - 第一人稱 Pointer Lock 控制
 - 角色移動與簡易碰撞
 - 機器人敵人追擊與近距攻擊
+- 使用 `assets/Enemy.fbx` 作為敵人模型，支援 FBX 內含骨骼動畫
 - 射擊、命中、擊殺與波次系統
 - 生命值、彈藥、裝填與遊戲結束畫面
-- 使用 `assets/map.jpg` 作為海岸地面材質
 - 槍械使用 Three.js 幾何零件組成，槍口朝向遊戲前方
