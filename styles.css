@@ -23,28 +23,6 @@ html, body {
   height: 100%;
 }
 
-#crosshair {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-#crosshair::before, #crosshair::after, #crosshair i::before, #crosshair i::after {
-  content: "";
-  position: absolute;
-  background: rgba(220, 251, 255, .95);
-  box-shadow: 0 0 5px var(--cyan);
-}
-
-#crosshair::before { left: 11px; top: 0; width: 2px; height: 7px; }
-#crosshair::after { left: 11px; bottom: 0; width: 2px; height: 7px; }
-#crosshair i::before { left: 0; top: 11px; width: 7px; height: 2px; }
-#crosshair i::after { right: 0; top: 11px; width: 7px; height: 2px; }
-
 #hud {
   position: fixed;
   left: 28px;
@@ -62,15 +40,6 @@ html, body {
   background: linear-gradient(90deg, rgba(5, 16, 22, .92), rgba(5, 16, 22, .25));
   border-left: 3px solid var(--cyan);
   clip-path: polygon(0 0, 94% 0, 100% 30%, 100% 100%, 0 100%);
-}
-
-.ammo-panel {
-  min-width: 180px;
-  text-align: right;
-  background: linear-gradient(270deg, rgba(5, 16, 22, .92), rgba(5, 16, 22, .25));
-  border-left: 0;
-  border-right: 3px solid var(--cyan);
-  clip-path: polygon(6% 0, 100% 0, 100% 100%, 0 100%, 0 30%);
 }
 
 .label {
@@ -100,9 +69,6 @@ html, body {
   box-shadow: 0 0 12px var(--cyan);
   transition: width .2s;
 }
-
-.ammo-panel strong { font-size: 36px; }
-.reserve { color: #879aa0; font-size: 17px; }
 
 #score {
   position: fixed;
@@ -198,29 +164,6 @@ kbd {
   font-size: 10px;
 }
 
-#damageFlash {
-  position: fixed;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  background: radial-gradient(circle, transparent 45%, rgba(255,32,64,.75));
-  transition: opacity .12s;
-}
-
-#hitMarker {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) scale(.5);
-  color: white;
-  font-size: 34px;
-  font-weight: 200;
-  opacity: 0;
-  text-shadow: 0 0 8px white;
-  pointer-events: none;
-  transition: .08s;
-}
-
 #touchControls {
   position: fixed;
   inset: auto 18px 18px 18px;
@@ -272,7 +215,6 @@ kbd {
   h1 { letter-spacing: -4px; }
   #hud { left: 10px; right: 10px; bottom: 10px; }
   .hud-panel { min-width: 170px; }
-  .ammo-panel { min-width: 145px; }
   .bar { width: 100px; }
   #touchControls { display: flex; }
 }
