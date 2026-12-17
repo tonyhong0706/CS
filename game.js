@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "three/addons/utils/SkeletonUtils.js";
 
 const canvas = document.getElementById("game");
@@ -53,14 +54,6 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(70, 70),
-  new THREE.MeshStandardMaterial({ color: 0xb8b3a5, roughness: .9, metalness: 0 })
-);
-floor.rotation.x = -Math.PI / 2;
-floor.receiveShadow = true;
-scene.add(floor);
-
 const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x788589, roughness: .8, metalness: .12 });
 const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x34454a, roughness: .65, metalness: .35 });
 const crateMaterial = new THREE.MeshStandardMaterial({ color: 0x987449, roughness: .86 });
@@ -82,6 +75,39 @@ box(70, 2.6, 1.2, 0, 1.3, -34, wallMaterial);
 box(70, 2.6, 1.2, 0, 1.3, 34, wallMaterial);
 box(1.2, 2.6, 70, -34, 1.3, 0, wallMaterial);
 box(1.2, 2.6, 70, 34, 1.3, 0, wallMaterial);
+
+const mapRoot = new THREE.Group();
+scene.add(mapRoot);
+
+new GLTFLoader().load(
+  "5v5_game_map.glb",
+  (gltf) => {
+    const map = gltf.scene;
+    mapRoot.add(map);
+
+    const bounds = new THREE.Box3().setFromObject(map);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const scale = 70 / Math.max(size.x, size.z);
+
+    map.scale.setScalar(scale);
+    map.position.set(
+      -center.x * scale,
+      -bounds.min.y * scale,
+      -center.z * scale
+    );
+
+    map.updateMatrixWorld(true);
+    map.traverse((child) => {
+      if (child.isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+  },
+  undefined,
+  (error) => console.error("無法載入 5v5 地圖:", error)
+);
 
 // Low cover and supply crates keep the coastal yard open and navigable.
 box(7, 2.4, 3, -15, 1.2, -12, darkMaterial);
