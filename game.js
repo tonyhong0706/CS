@@ -11,8 +11,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9cc8d2);
-scene.fog = new THREE.Fog(0x9cc8d2, 45, 105);
+scene.background = new THREE.Color(0x91bcc2);
+scene.fog = new THREE.FogExp2(0x91b0a8, .006);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 180);
 camera.position.set(0, 1.65, 10);
@@ -27,46 +27,67 @@ const playerPosition = new THREE.Vector3(0, 0, 10);
 let yaw = 0;
 let pitch = 0;
 let playing = false;
-let health = 100;
+let ammo = 30;
+let reserveAmmo = 90;
+let reloading = false;
+let shootCooldown = 0;
+let muzzleVisible = 0;
+let recoilKick = 0;
+let impactTimer = 0;
 
 const ui = {
-  health: document.getElementById("health"),
-  healthBar: document.getElementById("healthBar"),
   menu: document.getElementById("menu"),
-  gameOver: document.getElementById("gameOver")
+  ammo: document.getElementById("ammo"),
+  reserve: document.getElementById("reserve"),
+  reload: document.getElementById("reloadPrompt"),
+  impact: document.getElementById("impactMarker")
 };
 
-scene.add(new THREE.HemisphereLight(0xe4f6ff, 0x86785a, 2));
+scene.add(new THREE.HemisphereLight(0xe5fff6, 0x4f6a45, 2.35));
 const sun = new THREE.DirectionalLight(0xffedcc, 2.5);
 sun.position.set(-18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
-const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x788589, roughness: .8, metalness: .12 });
-const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x34454a, roughness: .65, metalness: .35 });
-const crateMaterial = new THREE.MeshStandardMaterial({ color: 0x987449, roughness: .86 });
-const cyanMaterial = new THREE.MeshBasicMaterial({ color: 0x42daf1 });
-const redMaterial = new THREE.MeshBasicMaterial({ color: 0xff3b50 });
+const weapon = new THREE.Group();
+const gunMetal = new THREE.MeshStandardMaterial({ color: 0x263238, metalness: .75, roughness: .32 });
+const gunPolymer = new THREE.MeshStandardMaterial({ color: 0x11191c, metalness: .18, roughness: .68 });
+const gunAccent = new THREE.MeshStandardMaterial({ color: 0xb5a48f, metalness: .42, roughness: .48 });
 
-function box(w, h, d, x, y, z, material = wallMaterial) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  obstacles.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
-  return mesh;
+function gunPart(geometry, material, x, y, z, rotationX = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.rotation.x = rotationX;
+  weapon.add(part);
+  return part;
 }
 
-const obstacles = [];
-box(70, 2.6, 1.2, 0, 1.3, -34, wallMaterial);
-box(70, 2.6, 1.2, 0, 1.3, 34, wallMaterial);
-box(1.2, 2.6, 70, -34, 1.3, 0, wallMaterial);
-box(1.2, 2.6, 70, 34, 1.3, 0, wallMaterial);
+gunPart(new THREE.BoxGeometry(.22, .18, .52), gunMetal, .32, -.24, -.38);
+gunPart(new THREE.CylinderGeometry(.045, .055, .58, 12), gunMetal, .32, -.21, -.82, Math.PI / 2);
+gunPart(new THREE.CylinderGeometry(.068, .068, .08, 12), gunAccent, .32, -.21, -1.12, Math.PI / 2);
+gunPart(new THREE.BoxGeometry(.15, .31, .22), gunPolymer, .32, -.46, -.32, -.16);
+gunPart(new THREE.BoxGeometry(.13, .34, .22), gunMetal, .32, -.51, -.49, -.10);
+gunPart(new THREE.BoxGeometry(.23, .11, .39), gunPolymer, .32, -.20, .02);
+
+const muzzleFlash = new THREE.Mesh(
+  new THREE.ConeGeometry(.11, .32, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffc36a })
+);
+muzzleFlash.rotation.x = Math.PI / 2;
+muzzleFlash.position.set(.32, -.21, -1.27);
+muzzleFlash.visible = false;
+weapon.add(muzzleFlash);
+weapon.scale.setScalar(.58);
+weapon.position.set(.03, -.10, -.56);
+camera.add(weapon);
+scene.add(camera);
 
 const mapRoot = new THREE.Group();
 scene.add(mapRoot);
+const animatedTowerTurrets = [];
+const towerBeacons = [];
+let ambientParticles = null;
 
 new GLTFLoader().load(
   "5v5_game_map.glb",
@@ -87,6 +108,7 @@ new GLTFLoader().load(
     );
 
     map.updateMatrixWorld(true);
+    const towerRoots = new Set();
     map.traverse((child) => {
       if (child.isMesh) {
         let removable = false;
@@ -106,35 +128,86 @@ new GLTFLoader().load(
           child.removeFromParent();
           return;
         }
+        if (child.name.includes("PVP_M_PGD19Tower")) {
+          let towerRoot = child;
+          let parent = child.parent;
+          while (parent && parent !== map) {
+            if (parent.name && parent.name.includes("PVP_M_PGD19Tower")) {
+              towerRoot = parent;
+            }
+            parent = parent.parent;
+          }
+          towerRoots.add(towerRoot);
+        }
         child.castShadow = true;
         child.receiveShadow = true;
         mapCollisionMeshes.push(child);
       }
     });
+
+    for (const towerRoot of towerRoots) {
+      const bounds = new THREE.Box3().setFromObject(towerRoot);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      const isBlue = towerRoot.name.includes("Blue");
+      const beaconColor = isBlue ? 0x58dfff : 0xff6666;
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(.12, .55, 8, 16, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: beaconColor,
+          transparent: true,
+          opacity: .12,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        })
+      );
+      beacon.position.set(center.x, center.y + size.y * .95, center.z);
+      mapRoot.add(beacon);
+      towerBeacons.push({ beacon, baseHeight: beacon.position.y, phase: Math.random() * Math.PI * 2 });
+
+      const turretPivot = new THREE.Group();
+      turretPivot.position.set(center.x, bounds.min.y + size.y * .72, center.z);
+      mapRoot.add(turretPivot);
+
+      const topThreshold = bounds.min.y + size.y * .64;
+      const turretParts = [];
+      towerRoot.traverse((child) => {
+        if (!child.isMesh) return;
+        const partBounds = new THREE.Box3().setFromObject(child);
+        if (partBounds.getCenter(new THREE.Vector3()).y >= topThreshold) {
+          turretParts.push(child);
+        }
+      });
+      for (const part of turretParts) {
+        turretPivot.attach(part);
+      }
+      if (turretParts.length) animatedTowerTurrets.push(turretPivot);
+    }
+
+    const particleCount = 260;
+    const particlePositions = new Float32Array(particleCount * 3);
+    for (let i = 0; i < particleCount; i++) {
+      particlePositions[i * 3] = (Math.random() - .5) * 120;
+      particlePositions[i * 3 + 1] = .8 + Math.random() * 5;
+      particlePositions[i * 3 + 2] = (Math.random() - .5) * 120;
+    }
+    const particleGeometry = new THREE.BufferGeometry();
+    particleGeometry.setAttribute("position", new THREE.BufferAttribute(particlePositions, 3));
+    const particleMaterial = new THREE.PointsMaterial({
+      color: 0xbaf8cf,
+      size: .12,
+      transparent: true,
+      opacity: .65,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    ambientParticles = new THREE.Points(particleGeometry, particleMaterial);
+    mapRoot.add(ambientParticles);
   },
   undefined,
   (error) => console.error("無法載入 5v5 地圖:", error)
 );
-
-// Low cover and supply crates keep the coastal yard open and navigable.
-box(7, 2.4, 3, -15, 1.2, -12, darkMaterial);
-box(7, 2.4, 3, 15, 1.2, 12, darkMaterial);
-box(4, 1.25, 1, -8, .625, 3, wallMaterial);
-box(4, 1.25, 1, 8, .625, -3, wallMaterial);
-box(2.2, 1.35, 2.2, -20, .675, 8, crateMaterial);
-box(2.2, 1.35, 2.2, 20, .675, -8, crateMaterial);
-box(2.2, 1.35, 2.2, 9, .675, 19, crateMaterial);
-box(2.2, 1.35, 2.2, -9, .675, -19, crateMaterial);
-
-for (let i = -2; i <= 2; i++) {
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(.08, .1, 1.8, 8), darkMaterial);
-  post.position.set(i * 5, .9, -29);
-  post.castShadow = true;
-  scene.add(post);
-  const lamp = new THREE.Mesh(new THREE.BoxGeometry(.3, .12, .3), i % 2 ? cyanMaterial : redMaterial);
-  lamp.position.set(i * 5, 1.85, -29);
-  scene.add(lamp);
-}
 
 scene.add(camera);
 
@@ -171,26 +244,70 @@ scene.add(player);
 player.visible = false;
 
 function resetGame() {
-  health = 100;
   playerPosition.set(0, 0, 10);
   player.position.copy(playerPosition);
   camera.position.set(0, 1.65, 10);
   yaw = 0;
   pitch = 0;
-  updateHud();
-}
-
-function updateHud() {
-  ui.health.textContent = Math.max(0, Math.ceil(health));
-  ui.healthBar.style.width = `${Math.max(0, health)}%`;
-  ui.healthBar.style.background = health > 35 ? "var(--cyan)" : "var(--red)";
+  ammo = 30;
+  reserveAmmo = 90;
+  reloading = false;
+  shootCooldown = 0;
+  recoilKick = 0;
+  updateAmmoHud();
 }
 
 function blocked(x, z) {
-  for (const o of obstacles) {
-    if (x > o.minX - .35 && x < o.maxX + .35 && z > o.minZ - .35 && z < o.maxZ + .35) return true;
-  }
   return x < -68 || x > 68 || z < -68 || z > 68;
+}
+
+function updateAmmoHud() {
+  ui.ammo.textContent = ammo;
+  ui.reserve.textContent = reserveAmmo;
+  ui.reload.style.display = reloading ? "block" : "none";
+}
+
+function reload() {
+  if (!playing || reloading || ammo === 30 || reserveAmmo <= 0) return;
+  reloading = true;
+  updateAmmoHud();
+  setTimeout(() => {
+    const needed = 30 - ammo;
+    const loaded = Math.min(needed, reserveAmmo);
+    ammo += loaded;
+    reserveAmmo -= loaded;
+    reloading = false;
+    updateAmmoHud();
+  }, 2200);
+}
+
+function shoot() {
+  if (!playing || reloading || shootCooldown > 0) return;
+  if (ammo <= 0) {
+    reload();
+    return;
+  }
+
+  ammo--;
+  shootCooldown = .09;
+  muzzleVisible = .055;
+  recoilKick = Math.min(.18, recoilKick + .055);
+  pitch = Math.max(-1.35, pitch + recoilKick * .035);
+  updateAmmoHud();
+
+  const raycaster = new THREE.Raycaster();
+  const spread = .0015 * (4 + recoilKick * 10);
+  raycaster.setFromCamera(
+    new THREE.Vector2((Math.random() - .5) * spread, (Math.random() - .5) * spread),
+    camera
+  );
+  const intersections = raycaster.intersectObjects(mapCollisionMeshes, false);
+  if (intersections.length) {
+    const impact = intersections[0];
+    impactTimer = .10;
+    ui.impact.style.opacity = "1";
+    ui.impact.style.transform = "translate(-50%, -50%) rotate(45deg) scale(1)";
+  }
 }
 
 document.getElementById("startButton").addEventListener("click", () => {
@@ -203,21 +320,10 @@ document.getElementById("startButton").addEventListener("click", () => {
   }
 });
 
-document.getElementById("restartButton").addEventListener("click", () => {
-  ui.gameOver.classList.add("hidden");
-  resetGame();
-  playing = true;
-  try {
-    canvas.requestPointerLock();
-  } catch (_) {
-    // The game remains playable if the browser disallows pointer lock.
-  }
-});
-
 document.addEventListener("pointerlockchange", () => {
   if (document.pointerLockElement === canvas) {
     playing = true;
-  } else if (playing && !ui.gameOver.classList.contains("hidden") === false) {
+  } else if (playing) {
     playing = false;
   }
 });
@@ -229,6 +335,10 @@ document.addEventListener("mousemove", (event) => {
   pitch = Math.max(-1.35, Math.min(1.35, pitch));
 });
 
+document.addEventListener("mousedown", (event) => {
+  if (event.button === 0) shoot();
+});
+
 document.addEventListener("keydown", (event) => {
   const code = {
     ArrowUp: "KeyW",
@@ -237,6 +347,7 @@ document.addEventListener("keydown", (event) => {
     ArrowRight: "KeyD"
   }[event.code] || event.code;
   keys[code] = true;
+  if (event.code === "KeyR") reload();
 });
 document.addEventListener("keyup", (event) => {
   const code = {
@@ -275,7 +386,9 @@ function updatePlayer(dt) {
   if (keys.KeyA) move.sub(right);
   if (move.lengthSq()) {
     move.normalize();
-    const speed = keys.ShiftLeft || keys.ShiftRight ? 7.5 : 4.5;
+    const sprinting = keys.ShiftLeft || keys.ShiftRight;
+    const crouching = keys.ControlLeft || keys.ControlRight;
+    const speed = sprinting ? 7.5 : crouching ? 2.5 : 4.5;
     const nextX = camera.position.x + move.x * speed * dt;
     const nextZ = camera.position.z + move.z * speed * dt;
     if (!blocked(nextX, camera.position.z)) camera.position.x = nextX;
@@ -290,7 +403,8 @@ function updatePlayer(dt) {
     groundRaycaster.far = 200;
     const groundHits = groundRaycaster.intersectObjects(mapCollisionMeshes, false);
     if (groundHits.length) {
-      const targetHeight = groundHits[0].point.y + playerGroundOffset;
+      const crouching = keys.ControlLeft || keys.ControlRight;
+      const targetHeight = groundHits[0].point.y + (crouching ? 1.05 : playerGroundOffset);
       camera.position.y += (targetHeight - camera.position.y) * Math.min(1, dt * 12);
     }
   }
@@ -300,15 +414,47 @@ function updatePlayer(dt) {
   camera.rotation.x = pitch;
 }
 
-function gameOver() {
-  playing = false;
-  document.exitPointerLock();
-  ui.gameOver.classList.remove("hidden");
-}
-
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), .05);
+  const elapsed = performance.now() * .001;
+
+  shootCooldown = Math.max(0, shootCooldown - dt);
+  muzzleVisible = Math.max(0, muzzleVisible - dt);
+  recoilKick = Math.max(0, recoilKick - dt * .38);
+  muzzleFlash.visible = muzzleVisible > 0;
+  weapon.position.y = -.10 - recoilKick * .12 + Math.sin(elapsed * 1.8) * .003;
+  weapon.position.z = -.56 + recoilKick * .12;
+
+  if (impactTimer > 0) {
+    impactTimer -= dt;
+    if (impactTimer <= 0) {
+      ui.impact.style.opacity = "0";
+      ui.impact.style.transform = "translate(-50%, -50%) rotate(45deg) scale(.4)";
+    }
+  }
+
+  for (let i = 0; i < animatedTowerTurrets.length; i++) {
+    animatedTowerTurrets[i].rotation.y += dt * (.35 + i * .04);
+  }
+
+  for (const towerBeacon of towerBeacons) {
+    const pulse = .85 + Math.sin(elapsed * 1.8 + towerBeacon.phase) * .15;
+    towerBeacon.beacon.scale.x = pulse;
+    towerBeacon.beacon.scale.z = pulse;
+    towerBeacon.beacon.material.opacity = .09 + (pulse - .7) * .05;
+  }
+
+  if (ambientParticles) {
+    ambientParticles.rotation.y += dt * .025;
+    const positions = ambientParticles.geometry.attributes.position.array;
+    for (let i = 0; i < positions.length; i += 3) {
+      positions[i] += Math.sin(elapsed * .7 + positions[i + 2]) * dt * .018;
+      positions[i + 1] += Math.sin(elapsed * .9 + positions[i]) * dt * .012;
+    }
+    ambientParticles.geometry.attributes.position.needsUpdate = true;
+  }
+
   updatePlayer(dt);
   renderer.render(scene, camera);
 }

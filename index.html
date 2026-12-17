@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3D MAP EXPLORER</title>
+  <title>CS 5V5 MAP</title>
   <link rel="stylesheet" href="styles.css" />
   <script type="importmap">
     {
@@ -17,11 +17,14 @@
 <body>
   <canvas id="game"></canvas>
 
-  <div id="hud">
-    <div class="hud-panel">
-      <span class="label">生命</span>
-      <div class="health-row"><strong id="health">100</strong><div class="bar"><i id="healthBar"></i></div></div>
-    </div>
+  <div id="crosshair"><i></i></div>
+  <div id="impactMarker"></div>
+  <div id="reloadPrompt">裝填中</div>
+
+  <div id="weaponHud">
+    <span class="weapon-name">AK-47</span>
+    <strong id="ammo">30</strong>
+    <span class="reserve">/ <b id="reserve">90</b></span>
   </div>
 
   <div id="touchControls" aria-label="觸控操作">
@@ -36,23 +39,18 @@
 
   <div id="menu" class="overlay">
     <div class="menu-card">
-      <div class="eyebrow">3D MAP EXPLORER // 03</div>
-      <h1>3D MAP<br><em>EXPLORER</em></h1>
-      <p>進入海岸訓練場自由探索 5v5 地圖。</p>
+      <div class="eyebrow">TACTICAL SHOOTER // 5V5 MAP</div>
+      <h1>CS<br><em>MAP</em></h1>
+      <p>進入 5v5 戰場，練習移動、瞄準與射擊。</p>
       <button id="startButton">開始任務 <span>›</span></button>
       <div class="controls">
         <div><kbd>WASD</kbd><span>移動</span></div>
         <div><kbd>滑鼠</kbd><span>視角</span></div>
+        <div><kbd>左鍵</kbd><span>射擊</span></div>
+        <div><kbd>R</kbd><span>裝填</span></div>
         <div><kbd>Shift</kbd><span>衝刺</span></div>
+        <div><kbd>Ctrl</kbd><span>蹲伏</span></div>
       </div>
-    </div>
-  </div>
-
-  <div id="gameOver" class="overlay hidden">
-    <div class="menu-card">
-      <div class="eyebrow">任務失敗</div>
-      <h1>你已<br><em>陣亡</em></h1>
-      <button id="restartButton">再次挑戰 <span>›</span></button>
     </div>
   </div>
 
