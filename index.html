@@ -1193,6 +1193,11 @@
       if(keys.KeyW)move.add(forward);if(keys.KeyS)move.sub(forward);if(keys.KeyD)move.add(right);if(keys.KeyA)move.sub(right);
       const hasMove=move.lengthSq()>0;if(hasMove)move.normalize();
       const sprint=keys.ShiftLeft||keys.ShiftRight;
+      player.footstepTimer-=dt;
+      if(hasMove&&player.grounded&&!player.sliding&&player.footstepTimer<=0){
+        SoundEngine.play("footstep",{position:camera.position.clone(),sprint});
+        player.footstepTimer=sprint?.28:.42;
+      }
       const slideKey=keys.KeyC||keys.ControlLeft||keys.ControlRight;
       if(slideKey&&sprint&&hasMove&&player.grounded&&!player.sliding){
         player.sliding=true;player.slideSpeed=11;slideSound();
