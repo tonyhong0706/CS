@@ -1269,7 +1269,7 @@
         if(Math.hypot(player.x-p.group.position.x,player.z-p.group.position.z)<2.2){
           if(p.type==="health")player.health=Math.min(100,player.health+35);
           else player.shield=Math.min(100,player.shield+50);
-          p.active=false;p.group.visible=false;updateHud();tone(p.type==="health"?660:820,.18,"sine",.08,160);
+          p.active=false;p.group.visible=false;updateHud();SoundEngine.play("pickup",{position:p.group.position.clone()});
         }
       }
       camera.position.set(player.x,player.y,player.z);
