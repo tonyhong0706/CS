@@ -94,6 +94,9 @@
     .resultGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:16px 0 20px; }
     .resultGrid div { padding:14px 8px; background:rgba(255,255,255,.05); color:#91aab1; font-size:10px; letter-spacing:2px; }
     .resultGrid strong { display:block; margin-top:5px; color:#fff; font-size:28px; }
+    #killFeed { position:fixed; right:28px; top:76px; width:min(390px,32vw); display:flex; flex-direction:column; align-items:flex-end; gap:6px; z-index:12; pointer-events:none; }
+    .killItem { min-width:260px; padding:8px 12px; background:linear-gradient(90deg,rgba(7,18,24,.28),rgba(7,18,24,.92)); border-right:3px solid #ffd700; text-align:right; font-size:12px; font-weight:800; letter-spacing:1px; animation:killFeedIn 4.5s forwards; clip-path:polygon(8% 0,100% 0,100% 100%,0 100%,0 30%); }
+    @keyframes killFeedIn { 0%{opacity:0;transform:translateX(30px)} 8%,82%{opacity:1;transform:translateX(0)} 100%{opacity:0;transform:translateX(20px)} }
   </style>
   <script type="importmap">
   {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
@@ -105,6 +108,7 @@
   <div id="crosshair"><i></i></div><div id="hitMarker"></div><div id="damageNumbers"></div><div id="shieldNotice">護甲已破碎</div>
   <div id="status"><b id="modeText">訓練模式 // 就緒</b></div>
   <div id="kills"><span>擊殺</span><strong id="killCount">0</strong></div>
+  <div id="killFeed"></div>
   <div id="hudBottom">
     <div id="vitals">
       <div class="label">生命</div><div class="vital"><i id="healthBar"></i></div>
@@ -490,6 +494,12 @@
       {name:"R-301 / 全自動",magSize:28,ammo:28,reserve:168,fireRate:.09,damage:18,spread:.006,pellets:1,reload:1.55},
       {name:"和平使者 / 散彈",magSize:5,ammo:5,reserve:30,fireRate:.78,damage:14,spread:.035,pellets:8,reload:2.1}
     ];
+    const ENEMY_SKINS=[
+      {id:"frontier",name:"邊境先鋒",rarity:"稀有",rarityColor:"#42a5f5",colors:["#ff5722","#eceff1","#252a2d"],glow:"#ffb300",accent:"#ff5722"},
+      {id:"void",name:"虛空幽靈",rarity:"史詩",rarityColor:"#ba68c8",colors:["#1a122b","#9c27b0","#20283a"],glow:"#00e5ff",accent:"#9c27b0"},
+      {id:"eclipse",name:"日蝕武士",rarity:"傳奇",rarityColor:"#ffd700",colors:["#d32f2f","#ffd700","#111111"],glow:"#ffca28",accent:"#ffd700"},
+      {id:"hazmat",name:"重裝工程",rarity:"傳奇",rarityColor:"#ffb300",colors:["#ffb300","#4e5154","#1b1d1f"],glow:"#ffca28",accent:"#ffb300"}
+    ];
     let reloading=false,shootTimer=0,muzzleTimer=0,recoil=0,killCount=0,hitTimer=0;
     const ui={
       menu:document.getElementById("menu"),ammo:document.getElementById("ammo"),reserve:document.getElementById("reserve"),reload:document.getElementById("reloadPrompt"),
@@ -617,27 +627,143 @@
     }
     function switchWeapon(index){ if(index===currentWeapon)return; currentWeapon=index; reloading=false; createWeapon();updateHud(); }
 
-    function makeEnemy(x,z,i){
-      const g=new THREE.Group(), bodyMat=mat(i%2?0x8f3947:0x4b7e8a,.55,.3), armorMat=mat(i%2?0xff4d65:0x41d7e8,.35,.55), headMat=mat(0xbacbd0,.4,.25);
-      const body=new THREE.Mesh(new THREE.CapsuleGeometry(.42,.75,4,8),bodyMat); body.position.y=1.1; body.castShadow=true;
-      const head=new THREE.Mesh(new THREE.SphereGeometry(.35,12,8),headMat); head.position.y=2.05; head.castShadow=true;
-      const plate=new THREE.Mesh(new THREE.BoxGeometry(.72,.55,.16),armorMat); plate.position.set(0,1.25,-.38); plate.castShadow=true;
-      const gunMat=mat(0x20272b,.28,.82),gunAccent=mat(0x59d9ea,.25,.7);
+    function createEnemyTexture(skin){
+      const size=512;
+      const map=makeProceduralCanvas((ctx,s)=>{
+        ctx.fillStyle=skin.colors[2];ctx.fillRect(0,0,s,s);
+        ctx.fillStyle=skin.colors[0];ctx.fillRect(0,0,s,78);
+        ctx.fillStyle=skin.colors[1];ctx.fillRect(0,s-74,s,74);
+        ctx.strokeStyle="rgba(235,245,245,.38)";ctx.lineWidth=5;
+        for(let y=90;y<s-90;y+=52){ctx.beginPath();ctx.moveTo(18,y);ctx.lineTo(s-18,y);ctx.stroke();}
+        ctx.save();ctx.translate(256,256);
+        ctx.strokeStyle=skin.glow;ctx.lineWidth=14;
+        ctx.beginPath();ctx.moveTo(-145,0);ctx.lineTo(-72,-125);ctx.lineTo(72,-125);ctx.lineTo(145,0);ctx.lineTo(72,125);ctx.lineTo(-72,125);ctx.closePath();ctx.stroke();
+        ctx.restore();
+        if(skin.id==="void"){
+          ctx.strokeStyle="rgba(0,229,255,.75)";ctx.lineWidth=7;
+          for(let i=0;i<8;i++){ctx.beginPath();ctx.moveTo(40+i*58,0);ctx.lineTo(30+i*58,150);ctx.lineTo(100+i*45,240);ctx.stroke();}
+        }else if(skin.id==="eclipse"){
+          ctx.fillStyle="rgba(255,215,0,.78)";
+          ctx.beginPath();ctx.moveTo(256,70);ctx.lineTo(300,180);ctx.lineTo(256,290);ctx.lineTo(212,180);ctx.closePath();ctx.fill();
+        }else if(skin.id==="hazmat"){
+          ctx.fillStyle="rgba(20,22,23,.72)";
+          for(let y=0;y<s;y+=64)for(let x=0;x<s;x+=64)if((x+y)%128===0)ctx.fillRect(x,y,42,42);
+        }else{
+          ctx.fillStyle="rgba(255,87,34,.80)";
+          ctx.beginPath();ctx.moveTo(256,82);ctx.lineTo(330,210);ctx.lineTo(256,338);ctx.lineTo(182,210);ctx.closePath();ctx.fill();
+        }
+        ctx.fillStyle="rgba(238,243,242,.90)";ctx.font="900 34px Segoe UI";ctx.fillText(skin.id==="hazmat"?"03":skin.id==="eclipse"?"01":skin.id==="void"?"07":"03",28,495);
+        for(let i=0;i<260;i++){ctx.fillStyle=`rgba(20,20,20,${Math.random()*.16})`;ctx.fillRect(Math.random()*s,Math.random()*s,Math.random()*18,1+Math.random()*3);}
+      },size);
+      const rough=makeSurfaceMaps((ctx,s)=>{
+        ctx.fillStyle="#9a9a9a";ctx.fillRect(0,0,s,s);
+        for(let i=0;i<2200;i++){const v=80+Math.random()*150;ctx.fillStyle=`rgb(${v},${v},${v})`;ctx.fillRect(Math.random()*s,Math.random()*s,2+Math.random()*5,1+Math.random()*3);}
+      },size);
+      map.repeat.set(2,2);rough.repeat.set(2,2);
+      return {map,roughnessMap:rough};
+    }
+
+    function createEnemyNameplate(e){
+      const canvas=document.createElement("canvas");canvas.width=512;canvas.height=160;
+      const ctx=canvas.getContext("2d");
+      const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+      const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+      sprite.scale.set(4.2,1.32,1);sprite.position.set(0,3.55,0);
+      const draw=()=>{
+        const state=e.owner||e;
+        ctx.clearRect(0,0,512,160);
+        ctx.fillStyle="rgba(5,12,16,.82)";ctx.fillRect(18,8,476,54);
+        ctx.fillStyle=e.skin.rarityColor;ctx.beginPath();ctx.moveTo(18,8);ctx.lineTo(160,8);ctx.lineTo(146,62);ctx.lineTo(18,62);ctx.closePath();ctx.fill();
+        ctx.fillStyle="#fff";ctx.font="900 25px Segoe UI";ctx.textAlign="left";ctx.fillText(`[${state.skin.rarity}] ${state.skin.name}`,35,45);
+        for(let i=0;i<4;i++){ctx.fillStyle=i<state.shieldSegments?state.skin.rarityColor:"#26343a";ctx.fillRect(18+i*118,72,108,14);}
+        ctx.fillStyle="#e8eff0";ctx.fillRect(18,94,state.hp/100*476,10);
+        ctx.fillStyle="rgba(255,69,69,.7)";ctx.fillRect(18,94,Math.max(0,(100-state.hp)/100*476),10);
+        tex.needsUpdate=true;
+      };
+      draw();return {sprite,draw};
+    }
+
+    function createEnemyMesh(skin,enemyId){
+      const g=new THREE.Group();
+      const tex=createEnemyTexture(skin);
+      const mainMat=new THREE.MeshStandardMaterial({color:skin.colors[2],map:tex.map,roughnessMap:tex.roughnessMap,roughness:.48,metalness:.72,envMapIntensity:.95});
+      const armorMat=new THREE.MeshStandardMaterial({color:skin.colors[0],map:tex.map,roughnessMap:tex.roughnessMap,roughness:.38,metalness:.68,emissive:new THREE.Color(skin.glow),emissiveIntensity:.12,envMapIntensity:1});
+      const lightMat=new THREE.MeshBasicMaterial({color:new THREE.Color(skin.glow)});
+      const baseMat=new THREE.MeshStandardMaterial({color:0x181d20,roughness:.42,metalness:.82});
+
+      const torsoGeo=new THREE.BoxGeometry(1.55,1.55,.82);
+      torsoGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+      const torso=new THREE.Mesh(torsoGeo,armorMat);torso.position.y=1.72;torso.castShadow=true;torso.receiveShadow=true;
+      torso.userData={part:"body",enemyId};
+      g.add(torso);
+      const chestPlate=new THREE.Mesh(new THREE.BoxGeometry(.96,.72,.12),armorMat);chestPlate.position.set(0,1.78,-.48);chestPlate.castShadow=true;chestPlate.userData={part:"body",enemyId};g.add(chestPlate);
+      const core=new THREE.Mesh(new THREE.BoxGeometry(.48,.09,.05),lightMat);core.position.set(0,1.82,-.56);g.add(core);
+
+      const head=new THREE.Mesh(new THREE.OctahedronGeometry(.58,1),mainMat);head.scale.set(.88,1.05,.82);head.position.y=2.95;head.castShadow=true;
+      head.userData={part:"head",enemyId};g.add(head);
+      const visor=new THREE.Mesh(new THREE.BoxGeometry(.92,.20,.10),lightMat);visor.position.set(0,2.98,-.50);g.add(visor);
+
+      if(skin.id==="frontier"){
+        const eye=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,.10,16),lightMat);eye.rotation.x=Math.PI/2;eye.position.set(0,3.02,-.58);g.add(eye);
+        for(const side of [-1,1]){
+          const pack=new THREE.Mesh(new THREE.BoxGeometry(.55,.88,.38),armorMat);pack.position.set(side*.72,1.95,.38);g.add(pack);
+          const nozzle=new THREE.Mesh(new THREE.CylinderGeometry(.16,.22,.34,10),baseMat);nozzle.position.set(side*.72,1.38,.38);g.add(nozzle);
+        }
+      }else if(skin.id==="void"){
+        const hood=new THREE.Mesh(new THREE.ConeGeometry(.78,.90,3),armorMat);hood.position.set(0,3.25,-.05);hood.rotation.x=-.18;g.add(hood);
+        for(const side of [-1,1]){const tube=new THREE.Mesh(new THREE.TorusGeometry(.48,.055,8,18),lightMat);tube.position.set(side*.44,2.15,.18);tube.rotation.y=Math.PI/2;g.add(tube);}
+      }else if(skin.id==="eclipse"){
+        for(const side of [-1,1]){const horn=new THREE.Mesh(new THREE.ConeGeometry(.10,.72,6),armorMat);horn.position.set(side*.42,3.72,-.05);horn.rotation.z=side*.38;g.add(horn);}
+        const mask=new THREE.Mesh(new THREE.BoxGeometry(.72,.38,.14),armorMat);mask.position.set(0,2.78,-.58);g.add(mask);
+        for(const side of [-1,1]){const paul=new THREE.Mesh(new THREE.BoxGeometry(.82,.48,.58),armorMat);paul.position.set(side*.98,2.38,-.02);paul.rotation.z=side*.16;g.add(paul);}
+      }else{
+        const helmet=new THREE.Mesh(new THREE.BoxGeometry(1.05,.60,.86),armorMat);helmet.position.set(0,3.12,-.02);g.add(helmet);
+        for(const side of [-1,1]){const filter=new THREE.Mesh(new THREE.CylinderGeometry(.24,.24,.42,12),baseMat);filter.position.set(side*.55,2.90,-.50);filter.rotation.z=Math.PI/2;g.add(filter);}
+        const heavy=new THREE.Mesh(new THREE.BoxGeometry(2.05,1.42,.30),armorMat);heavy.position.set(0,1.70,-.56);g.add(heavy);
+        for(const side of [-1,1]){const tank=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,1.05,12),armorMat);tank.position.set(side*.56,2.18,.55);g.add(tank);}
+      }
+
+      const arms=[],legs=[];
+      for(const side of [-1,1]){
+        const shoulder=new THREE.Mesh(new THREE.BoxGeometry(.82,.48,.62),armorMat);shoulder.position.set(side*1.02,2.34,-.02);shoulder.rotation.z=side*.12;g.add(shoulder);
+        const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.20,.82,4,8),mainMat);arm.position.set(side*.92,1.48,-.12);arm.rotation.z=side*.08;g.add(arm);arms.push(arm);
+        const thigh=new THREE.Mesh(new THREE.CapsuleGeometry(.25,.72,4,8),mainMat);thigh.position.set(side*.38,.62,0);g.add(thigh);
+        const shin=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.58,4,8),baseMat);shin.position.set(side*.38,-.02,0);g.add(shin);
+        legs.push({thigh,shin,side});
+      }
+
       const weapon=new THREE.Group();
-      const receiver=new THREE.Mesh(new THREE.BoxGeometry(.16,.18,.72),gunMat);receiver.position.set(0,.05,-.55);receiver.castShadow=true;
-      const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.68,8),gunAccent);
-      barrel.rotation.x=Math.PI/2;barrel.position.set(0,.07,-1.05);barrel.castShadow=true;
-      const stock=new THREE.Mesh(new THREE.BoxGeometry(.13,.28,.28),gunMat);stock.position.set(0,-.10,-.12);stock.rotation.x=-.12;
-      const muzzle=new THREE.Object3D();muzzle.position.set(0,.07,-1.43);weapon.add(muzzle);
-      const muzzleFlash=new THREE.Mesh(new THREE.ConeGeometry(.11,.34,7),new THREE.MeshBasicMaterial({color:0xffaa55}));
-      muzzleFlash.rotation.x=-Math.PI/2;muzzleFlash.position.copy(muzzle.position);muzzleFlash.visible=false;
-      weapon.add(receiver,barrel,stock,muzzleFlash);
-      weapon.position.set(.46,1.20,-.05);
-      g.add(body,head,plate,weapon); g.position.set(x,groundHeight(x,z),z); scene.add(g);
-      for(const m of [body,plate]){m.userData.enemy=null;m.userData.zone="body";enemyHitMeshes.push(m);}
-      head.userData.enemy=null;head.userData.zone="head";enemyHitMeshes.push(head);
-      const e={group:g,body,head,plate,weapon,muzzleFlash,muzzle,muzzleVisible:0,hp:100,shield:50,alive:true,respawn:0,dir:Math.random()*Math.PI*2,nextTurn:1+Math.random()*2,shootAt:1+Math.random()*2,strafeUntil:0,strafeSide:Math.random()<.5?-1:1};
-      body.userData.enemy=e;plate.userData.enemy=e;head.userData.enemy=e; enemies.push(e);
+      const gunMat=new THREE.MeshStandardMaterial({color:0x20272b,roughness:.26,metalness:.86});
+      const gun=new THREE.Mesh(new THREE.BoxGeometry(.18,.20,.88),gunMat);gun.position.z=-.55;gun.castShadow=true;
+      const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.72,10),gunMat);barrel.rotation.x=Math.PI/2;barrel.position.z=-1.18;
+      const muzzle=new THREE.Object3D();muzzle.position.set(0,0,-1.55);weapon.add(muzzle);
+      const muzzleFlash=new THREE.Mesh(new THREE.ConeGeometry(.13,.38,8),new THREE.MeshBasicMaterial({color:skin.glow}));muzzleFlash.rotation.x=-Math.PI/2;muzzleFlash.position.copy(muzzle.position);muzzleFlash.visible=false;
+      weapon.add(gun,barrel,muzzle,muzzleFlash);weapon.position.set(.66,1.54,-.18);g.add(weapon);
+
+      g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+      return {group:g,head,torso,chestPlate,core,visor,weapon,muzzle,muzzleFlash,arms,legs,mainMat,armorMat,lightMat};
+    }
+    function makeEnemy(x,z,i){
+      const skin=ENEMY_SKINS[Math.floor(Math.random()*ENEMY_SKINS.length)];
+      const model=createEnemyMesh(skin,i);
+      model.group.position.set(x,groundHeight(x,z),z);
+      scene.add(model.group);
+      const nameplate=createEnemyNameplate({skin,shield:50,hp:100,shieldSegments:2});
+      model.group.add(nameplate.sprite);
+      const enemy={
+        group:model.group,body:model.torso,head:model.head,plate:model.chestPlate,core:model.core,
+        weapon:model.weapon,muzzle:model.muzzle,muzzleFlash:model.muzzleFlash,muzzleVisible:0,
+        arms:model.arms,legs:model.legs,skin,nameplate,
+        hp:100,shield:50,shieldSegments:2,alive:true,respawn:0,
+        dir:Math.random()*Math.PI*2,nextTurn:1+Math.random()*2,
+        shootAt:1+Math.random()*2,strafeUntil:0,strafeSide:Math.random()<.5?-1:1,hitFlash:0
+      };
+      nameplate.owner=enemy;
+      model.torso.userData={part:"body",enemyId:i,enemy,zone:"body"};
+      model.chestPlate.userData={part:"body",enemyId:i,enemy,zone:"body"};
+      model.head.userData={part:"head",enemyId:i,enemy,zone:"head"};
+      enemyHitMeshes.push(model.torso,model.chestPlate,model.head);
+      enemies.push(enemy);
     }
     makeEnemy(-25,-20,0);makeEnemy(20,-25,1);makeEnemy(-42,4,2);makeEnemy(43,8,3);
     makeEnemy(-22,36,4);makeEnemy(25,38,5);makeEnemy(-38,-42,6);makeEnemy(38,-42,7);
@@ -663,11 +789,23 @@
       if(!e.alive)return;
       e.strafeUntil=performance.now()+850;
       e.strafeSide=Math.random()<.5?-1:1;
+      e.hitFlash=.08;
+      e.group.position.add(new THREE.Vector3((Math.random()-.5)*.12,0,(Math.random()-.5)*.12));
+      e.group.traverse(o=>{
+        if(o.isMesh&&o.material&&o.material.emissive){
+          o.userData.oldEmissive=o.userData.oldEmissive||o.material.emissive.clone();
+          o.material.emissive.setHex(0xffffff);
+        }
+      });
       const head=zone==="head";
+      damageEnemy.lastHead=head;
       let damage=Math.round(baseDamage*(head?2.4:1));
       let shieldPart=0,healthPart=0;
-      if(e.shield>0){shieldPart=Math.min(e.shield,damage);e.shield-=shieldPart;damage-=shieldPart;if(e.shield<=0){e.shield=0;crackSound();showNotice();}}
+      if(e.shield>0){shieldPart=Math.min(e.shield,damage);e.shield-=shieldPart;damage-=shieldPart;if(e.shield<=0){e.shield=0;e.shieldSegments=0;crackSound();showNotice();}}
       if(damage>0){healthPart+=damage;e.hp-=damage;}
+      e.shieldSegments=Math.ceil(e.shield/25);
+      if(e.core){e.core.material.color.setHex(e.shield>0?parseInt(e.skin.glow.replace("#",""),16):0xff3030);}
+      e.nameplate.draw();
       const shown=shieldPart+healthPart;
       totalDamage+=shown;
       if(head)headshots++;
@@ -678,7 +816,12 @@
     }
     function killEnemy(e){
       e.alive=false;e.respawn=5;killCount++;updateHud();
-      e.group.visible=false; tone(540,.25,"square",.09,-300);
+      const pos=e.group.position.clone();
+      e.group.visible=false;
+      tone(540,.25,"square",.09,-300);
+      addKillFeed(e,damageEnemy.lastHead||false);
+      createDeathBox(pos,e.skin);
+      spawnEnemyShards(pos,e.skin);
       if(selectedMode==="survival"&&killCount>=8)showResult();
     }
     function showDamageNumber(point,text,color){
@@ -687,6 +830,39 @@
     }
     function hitMarker(color="#fff"){ ui.hit.style.borderColor=color;ui.hit.style.opacity="1";ui.hit.style.transform="translate(-50%, -50%) rotate(45deg) scale(1)";hitTimer=.08; }
     function showNotice(){ui.notice.style.opacity="1";setTimeout(()=>ui.notice.style.opacity="0",900);}
+    function addKillFeed(enemy,headshot){
+      const feed=document.getElementById("killFeed");
+      const item=document.createElement("div");
+      item.className="killItem";
+      item.style.borderRightColor=enemy.skin.rarityColor;
+      item.innerHTML=`<span style="color:#42e8ff">【玩家】</span> 擊殺了 <span style="color:${enemy.skin.rarityColor}">${enemy.skin.name}</span>${headshot?" <span style=\"color:#ffd700\">(爆頭)</span>":""}`;
+      feed.appendChild(item);
+      setTimeout(()=>item.remove(),4600);
+    }
+    function createDeathBox(pos,skin){
+      const box=new THREE.Group();
+      const color=parseInt(skin.rarityColor.replace("#",""),16);
+      const body=new THREE.Mesh(new THREE.BoxGeometry(1.8,.85,1.25),new THREE.MeshStandardMaterial({color:0x20272b,roughness:.38,metalness:.78,emissive:color,emissiveIntensity:.45}));
+      const edge=new THREE.Mesh(new THREE.BoxGeometry(1.86,.08,1.31),new THREE.MeshBasicMaterial({color}));
+      edge.position.y=.48;box.add(body,edge);
+      box.position.copy(pos);box.position.y=groundHeight(pos.x,pos.z)+.45;
+      scene.add(box);
+      box.userData.life=14;
+      if(!scene.userData.deathBoxes)scene.userData.deathBoxes=[];
+      scene.userData.deathBoxes.push(box);
+    }
+    function spawnEnemyShards(pos,skin){
+      const color=parseInt(skin.glow.replace("#",""),16);
+      for(let i=0;i<24;i++){
+        const shard=new THREE.Mesh(new THREE.BoxGeometry(.08+Math.random()*.18,.08+Math.random()*.18,.08+Math.random()*.18),new THREE.MeshBasicMaterial({color}));
+        shard.position.copy(pos).add(new THREE.Vector3((Math.random()-.5)*1.3,1+Math.random()*1.8,(Math.random()-.5)*1.3));
+        shard.userData.velocity=new THREE.Vector3((Math.random()-.5)*4,2+Math.random()*3,(Math.random()-.5)*4);
+        shard.userData.life=.8+Math.random()*.5;
+        scene.add(shard);
+        if(!scene.userData.shards)scene.userData.shards=[];
+        scene.userData.shards.push(shard);
+      }
+    }
 
     function fireEnemyShot(e){
       e.muzzleFlash.visible=true;
@@ -888,7 +1064,15 @@
 
     function updateEnemies(dt,elapsed){
       for(const e of enemies){
-        if(!e.alive){e.respawn-=dt;if(e.respawn<=0){e.alive=true;e.hp=100;e.shield=50;e.group.visible=true;const a=Math.random()*Math.PI*2;e.group.position.set(Math.cos(a)*25,groundHeight(Math.cos(a)*25,Math.sin(a)*25),Math.sin(a)*25);}continue;}
+        if(!e.alive){e.respawn-=dt;if(e.respawn<=0){e.alive=true;e.hp=100;e.shield=50;e.shieldSegments=2;e.group.visible=true;e.core.material.color.setHex(parseInt(e.skin.glow.replace("#",""),16));e.nameplate.draw();const a=Math.random()*Math.PI*2;e.group.position.set(Math.cos(a)*25,groundHeight(Math.cos(a)*25,Math.sin(a)*25),Math.sin(a)*25);}continue;}
+        if(e.hitFlash>0){
+          e.hitFlash-=dt;
+          if(e.hitFlash<=0){
+            e.group.traverse(o=>{
+              if(o.isMesh&&o.userData.oldEmissive&&o.material&&o.material.emissive)o.material.emissive.copy(o.userData.oldEmissive);
+            });
+          }
+        }
         e.muzzleVisible=Math.max(0,(e.muzzleVisible||0)-dt);
         e.muzzleFlash.visible=e.muzzleVisible>0;
         e.weapon.position.z=Math.max(0,e.weapon.position.z-dt*.45);
@@ -906,6 +1090,14 @@
         if(!blocked(nx,nz,1)) {e.group.position.x=nx;e.group.position.z=nz;}else e.dir+=Math.PI*.75;
         e.group.position.y=groundHeight(e.group.position.x,e.group.position.z);
         e.group.lookAt(player.x,e.group.position.y+1.2,player.z);
+        const stride=Math.sin(elapsed*7+e.dir);
+        for(const leg of e.legs){
+          leg.thigh.rotation.x=stride*leg.side*.30;
+          leg.shin.rotation.x=-Math.max(0,stride*leg.side)*.32;
+        }
+        e.group.rotation.z=performance.now()<e.strafeUntil?e.strafeSide*.10:0;
+        e.nameplate.sprite.lookAt(camera.position);
+        e.nameplate.draw();
         e.shootAt-=dt;
         if(e.shootAt<=0&&playing){
           e.shootAt=1.8+Math.random()*2.2;
@@ -991,6 +1183,23 @@
       }
       for(const p of pickups){
         if(p.active){p.group.rotation.y+=dt*.8;p.group.position.y=groundHeight(p.group.position.x,p.group.position.z)+.15+Math.sin(elapsed*2+p.group.position.x)*.12;}
+      }
+      if(scene.userData.shards){
+        for(let i=scene.userData.shards.length-1;i>=0;i--){
+          const shard=scene.userData.shards[i];
+          shard.userData.life-=dt;
+          shard.userData.velocity.y-=7*dt;
+          shard.position.addScaledVector(shard.userData.velocity,dt);
+          shard.rotation.x+=dt*5;shard.rotation.y+=dt*3;
+          if(shard.userData.life<=0){scene.remove(shard);scene.userData.shards.splice(i,1);}
+        }
+      }
+      if(scene.userData.deathBoxes){
+        for(let i=scene.userData.deathBoxes.length-1;i>=0;i--){
+          const box=scene.userData.deathBoxes[i];
+          box.userData.life-=dt;box.rotation.y+=dt*.8;
+          if(box.userData.life<=0){scene.remove(box);scene.userData.deathBoxes.splice(i,1);}
+        }
       }
       drawMinimap();
       renderer.render(scene,camera);
